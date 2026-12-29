@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ko">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>YouTube 최고 음질</title>
+  <link rel="stylesheet" href="settings.css" />
+  <main>
+    <header>
+      <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="10" fill="#5c43dc" />
+        <path
+          d="M7 14v4m4.5-8v12M16 6v20m4.5-14v8M25 14v4"
+          stroke="white"
+          stroke-width="2.6"
+          stroke-linecap="round"
+        />
+      </svg>
+      <h1>YouTube 최고 음질</h1>
+      <span id="saved" role="status"></span>
+    </header>
+    <section id="hero">
+      <div id="flag"><i></i><span id="status">자동 선택 켜짐</span></div>
+      <h2 id="title">최고 음질 우선</h2>
+      <p id="hint">가능한 음질 중 가장 높은 단계를 먼저 요청해요.</p>
+      <svg id="wave" viewBox="0 0 360 80" aria-hidden="true"></svg>
+    </section>
+    <form>
+      <label
+        ><span
+          >최고 음질 우선<small>동영상을 바꿔도 자동으로 적용해요.</small></span
+        ><input type="checkbox" role="switch" id="enabled" checked
+      /></label>
+      <label
+        ><span
+          >빠른 재생 우선<small
+            >응답이 늦으면 0.55초 만에 기본 재생으로<br />돌아가요. 꺼두면
+            1.15초까지 기다려요.</small
+          ></span
+        ><input type="checkbox" role="switch" id="fast"
+      /></label>
+      <label
+        ><span
+          >YouTube Music에도 적용<small
+            >같은 설정으로 음악을 재생해요.</small
+          ></span
+        ><input type="checkbox" role="switch" id="music" checked
+      /></label>
+    </form>
+    <footer>광고와 라이브는 YouTube 설정을 그대로 사용해요.</footer>
+  </main>
+  <script src="settings.js"></script>
+</html>
