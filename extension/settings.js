@@ -65,6 +65,7 @@ function render(r) {
   const matched = current && target === current;
   const summary = () => {
     if (mode === "ad") return "광고 재생 중";
+    if (reason === "live") return "라이브 재생 중";
     if (off) return "자동 선택 꺼짐";
     if (mode === "fallback" && reasons[reason])
       return "기본 재생 / " + reasons[reason];
@@ -94,30 +95,27 @@ function render(r) {
     const rate = range(r.kbps),
       hz = range(r.hz, 1000),
       ch = range(r.channels);
-    el("title").textContent =
-      codec + (rate ? "  " + rate + " kbps" : "  #" + current);
-    el("hint").textContent =
-      [
-        hz && hz + " kHz",
-        ch && ({ 1: "모노", 2: "스테레오" }[ch] || ch + "채널"),
-        rate && "포맷 " + current,
-      ]
-        .filter(Boolean)
-        .join("  /  ") || "상세 사양 미제공";
+    el("title").textContent = rate ? codec + " " + rate + " kbps" : codec;
+    el("hint").textContent = [
+      hz && hz + " kHz",
+      ch && ({ 1: "모노", 2: "스테레오" }[ch] || ch + "채널"),
+      "포맷 " + current,
+    ]
+      .filter(Boolean)
+      .join("  /  ");
     el("spec").textContent = rate
       ? "YouTube 제공 비트레이트"
       : "비트레이트 미제공";
   } else {
-    el("title").textContent =
-      mode === "ad"
-        ? "광고 재생 중"
-        : off
-          ? "YouTube 기본 재생"
-          : "최고 음질 우선";
-    el("hint").textContent =
-      mode === "ad"
-        ? "광고가 끝나면 음질을 확인해요."
-        : "YouTube에서 재생하면 현재 음질이 표시돼요.";
+    const automatic = mode === "ad" || reason === "live";
+    el("title").textContent = automatic
+      ? "음질 정보 미제공"
+      : off
+        ? "YouTube 기본 재생"
+        : "최고 음질 우선";
+    el("hint").textContent = automatic
+      ? "YouTube 기본 재생 중"
+      : "YouTube에서 재생하면 현재 음질이 표시돼요";
   }
 }
 async function show() {

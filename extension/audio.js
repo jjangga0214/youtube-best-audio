@@ -36,10 +36,8 @@
   document.addEventListener("yt-navigate-start", reset);
   // An itag can refer to several tracks (including DRC). Report the range
   // YouTube lists rather than guessing the instantaneous VBR or active variant.
-  function describe(p, current) {
+  function describe(formats, current) {
     if (!current) return {};
-    const formats =
-      p?.getPlayerResponse?.()?.streamingData?.adaptiveFormats || [];
     const rows = formats.filter(
       (f) => Number(f.itag) === current && f.mimeType?.startsWith("audio/"),
     );
@@ -71,20 +69,82 @@
       channels: bounds(unique(rows.map((f) => Number(f.audioChannels)))),
     };
   }
+  // The active player can be an ad while getPlayerResponse still describes
+  // the main video. Never join their tracks on an itag alone.
+  function readPlayback(p, response, inAd) {
+    let stats;
+    try {
+      stats = p?.getVideoStats?.();
+    } catch {}
+    const responseId = response?.videoDetails?.videoId;
+    let current = Number.parseInt(stats?.afmt) || 0;
+    let playingId = stats?.debug_videoId;
+    let codec = "";
+    if (!current || inAd) {
+      try {
+        const nerds = p?.getStatsForNerds?.();
+        const id = nerds?.video_id_and_cpn?.split(" / ")[0];
+        const audio = nerds?.codecs?.match(
+          /\b(opus|mp4a[.\d]*|vorbis|ac-3|ec-3)\s*\((\d+)\)/i,
+        );
+        if (
+          audio &&
+          (!current || Number(audio[2]) === current) &&
+          (!playingId || !id || id === playingId)
+        ) {
+          current = Number(audio[2]);
+          codec = /^mp4a/i.test(audio[1])
+            ? "AAC"
+            : /^opus/i.test(audio[1])
+              ? "Opus"
+              : audio[1];
+          playingId ||= id;
+        }
+      } catch {}
+    }
+    let metadata = response;
+    if (inAd) {
+      metadata = undefined;
+      let adId;
+      try {
+        adId = p.getVideoData?.(2)?.video_id;
+      } catch {}
+      // At ad boundaries the player can briefly expose the previous video.
+      if (playingId && playingId === responseId && adId !== playingId) {
+        return { current: 0, details: {}, formats: [] };
+      }
+      if (playingId && adId === playingId && playingId === responseId) {
+        metadata = response;
+      } else if (playingId && playingId !== responseId) {
+        try {
+          const embedded = p.getEmbeddedPlayerResponse?.();
+          if (embedded?.videoDetails?.videoId === playingId)
+            metadata = embedded;
+        } catch {}
+      }
+    } else if (playingId && responseId && playingId !== responseId) {
+      metadata = undefined;
+    }
+    const stream = metadata?.streamingData;
+    const formats = stream?.adaptiveFormats || [];
+    const details = describe(formats, current);
+    if (!details.codec && codec) details.codec = codec;
+    return { current, details, formats };
+  }
   window.addEventListener("best-audio-check", () => {
     try {
       const p = player(),
         inAd = p && advertising(p);
-      const active =
-        p && p.getVideoData?.()?.video_id === session?.id ? session : null;
-      const current = inAd ? 0 : actual(p);
+      const video = p?.getVideoData?.();
+      const active = video?.video_id === session?.id ? session : null;
       const response = p?.getPlayerResponse?.();
-      const rows =
-        response?.streamingData?.adaptiveFormats?.filter((f) =>
-          f.mimeType?.startsWith("audio/"),
-        ) || [];
+      const { current, details, formats } = readPlayback(p, response, inAd);
+      const rows = formats.filter((f) => f.mimeType?.startsWith("audio/"));
       const live =
-        response?.videoDetails?.isLive || response?.videoDetails?.isLiveContent;
+        !inAd &&
+        (response?.videoDetails?.isLive ||
+          response?.videoDetails?.isLiveContent ||
+          video?.isLive);
       const unsupported = live
         ? "live"
         : !rows.length
@@ -94,17 +154,18 @@
             : new Set(rows.map((f) => f.audioTrack?.id || "")).size > 1
               ? "language"
               : "";
-      const target = unsupported
-        ? 0
-        : active?.target ||
-          order.find((id) => rows.some((f) => f.itag === id)) ||
-          0;
+      const target =
+        inAd || unsupported
+          ? 0
+          : active?.target ||
+            order.find((id) => rows.some((f) => f.itag === id)) ||
+            0;
       const state = {
         mode: inAd ? "ad" : !enabled ? "off" : active?.mode || "native",
         current,
-        ...describe(p, current),
+        ...details,
         target,
-        reason: unsupported || active?.reason || "",
+        reason: inAd ? "" : unsupported || active?.reason || "",
       };
       window.dispatchEvent(
         new CustomEvent("best-audio-status", { detail: JSON.stringify(state) }),
@@ -235,14 +296,16 @@
   function plan(req, bytes) {
     const p = player();
     if (!p || advertising(p) || !p.querySelector("video")) return;
-    const response = p.getPlayerResponse?.(),
+    const video = p.getVideoData?.(),
+      response = p.getPlayerResponse?.(),
       detail = response?.videoDetails,
       stream = response?.streamingData;
     if (
       !detail?.videoId ||
       detail.isLive ||
       detail.isLiveContent ||
-      p.getVideoData?.()?.video_id !== detail.videoId ||
+      video?.isLive ||
+      video?.video_id !== detail.videoId ||
       !stream?.serverAbrStreamingUrl
     )
       return;

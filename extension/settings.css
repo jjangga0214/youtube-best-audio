@@ -3,7 +3,7 @@
 }
 body {
   margin: 0;
-  background: #f5f6fb;
+  background: transparent;
   color: #191832;
   font:
     14px -apple-system,
@@ -13,9 +13,17 @@ body {
   min-width: 380px;
 }
 main {
+  --inset: 16px;
+  --card-radius: 20px;
+  display: grid;
+  gap: var(--inset);
   width: 380px;
   margin: auto;
-  padding: 19px;
+  padding: var(--inset);
+  background: #f5f6fb;
+  /* Parallel arcs separated by the same distance as the card gutter. */
+  border-radius: calc(var(--card-radius) + var(--inset));
+  overflow: hidden;
 }
 header,
 label,
@@ -25,7 +33,7 @@ label,
 }
 header {
   gap: 10px;
-  margin: 1px 0 18px;
+  padding-inline: 4px;
 }
 h1 {
   font-size: 17px;
@@ -40,7 +48,7 @@ h1 {
 section {
   position: relative;
   overflow: hidden;
-  border-radius: 20px;
+  border-radius: var(--card-radius);
   background:
     radial-gradient(ellipse at 92% 130%, #4775ce 0%, transparent 58%),
     linear-gradient(125deg, #251e52, #5141b2);
@@ -62,8 +70,8 @@ i {
   box-shadow: 0 0 0 4px #96ffea18;
 }
 h2 {
-  margin: 13px 0 5px;
-  font-size: 24px;
+  margin: 10px 0 5px;
+  font-size: 22px;
   letter-spacing: -1px;
 }
 p {
@@ -83,10 +91,9 @@ p {
   filter: grayscale(1);
 }
 form {
-  margin-top: 14px;
   background: white;
   border: 1px solid #e6e6f1;
-  border-radius: 18px;
+  border-radius: var(--card-radius);
   padding: 0 17px;
 }
 label {
@@ -143,15 +150,13 @@ footer {
   text-align: center;
   color: #67677d;
   font-size: 11px;
-  margin-top: 16px;
 }
 @media (min-width: 520px) {
   main {
+    --inset: 24px;
     width: 440px;
-    padding: 32px;
     margin: 6vh auto;
     background: #fff;
-    border-radius: 28px;
     box-shadow: 0 16px 70px #30225e12;
   }
   body {
@@ -159,16 +164,18 @@ footer {
   }
 }
 @media (prefers-color-scheme: dark) {
-  body,
+  body {
+    color: #f7f6ff;
+  }
   main {
     background: #171621;
-    color: #f7f6ff;
   }
   form {
     background: #211f2e;
     border-color: #373547;
   }
-  label + label {
+  label + label,
+  #threshold + label {
     border-color: #353344;
   }
   small,
@@ -177,6 +184,12 @@ footer {
   }
   #saved {
     color: #bcadff;
+  }
+}
+
+@media (prefers-color-scheme: dark) and (min-width: 520px) {
+  body {
+    background: linear-gradient(140deg, #262238, #0d0c15) fixed;
   }
 }
 
@@ -208,8 +221,4 @@ input[type="range"] {
   width: 100%;
   margin: 9px 0 1px;
   cursor: pointer;
-}
-h2 {
-  margin-top: 10px;
-  font-size: 22px;
 }

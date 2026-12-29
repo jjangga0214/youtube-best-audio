@@ -205,3 +205,103 @@ test("strict mode upgrades an explicit matching lower variant", async () => {
   await f.run([...original, 130, 1, 5, 8, 250, 1, 16, 123]);
   assert.deepEqual(f.calls[0].slice(-5), [8, 251, 1, 16, 123]);
 });
+
+test("ads report the active format without reusing main video bitrate or target", async () => {
+  const f = fixture({
+    ad: true,
+    current: 140,
+    custom: [
+      {
+        itag: 140,
+        mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+        bitrate: 132000,
+        audioSampleRate: "44100",
+        audioChannels: 2,
+      },
+    ],
+  });
+  f.p.getVideoStats = () => ({ debug_videoId: "ad", afmt: "140" });
+  await f.run();
+  const state = f.status();
+  assert.equal(state.mode, "ad");
+  assert.equal(state.current, 140);
+  assert.equal(state.target, 0);
+  assert.deepEqual(state.kbps, []);
+  assert.deepEqual(f.calls, [original]);
+  f.p.getEmbeddedPlayerResponse = () => ({
+    videoDetails: { videoId: "ad" },
+    streamingData: {
+      adaptiveFormats: [
+        {
+          itag: 140,
+          mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+          bitrate: 96000,
+          audioSampleRate: "48000",
+          audioChannels: 2,
+        },
+      ],
+    },
+  });
+  assert.deepEqual(f.status().kbps, [96]);
+});
+test("stats for nerds recovers audio for an ad without afmt", () => {
+  const f = fixture({ ad: true });
+  f.p.getStatsForNerds = () => ({
+    codecs: "avc1.4D4015 (133) / mp4a.40.2 (140)",
+    video_id_and_cpn: "ad / token",
+  });
+  assert.equal(f.status().current, 140);
+  assert.equal(f.status().codec, "AAC");
+  f.p.getStatsForNerds = () => ({ codecs: "avc1.4D4015 (133)" });
+  assert.equal(f.status().current, 0);
+});
+test("live audio is reported with its own specs and no preference", async () => {
+  const f = fixture({
+    live: true,
+    current: 140,
+    custom: [
+      {
+        itag: 140,
+        mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+        bitrate: 144000,
+        audioSampleRate: "44100",
+        audioChannels: 2,
+      },
+    ],
+  });
+  await f.run();
+  const state = f.status();
+  assert.equal(state.reason, "live");
+  assert.equal(state.target, 0);
+  assert.equal(state.codec, "AAC");
+  assert.deepEqual(state.kbps, [144]);
+  assert.deepEqual(state.hz, [44100]);
+  assert.deepEqual(state.channels, [2]);
+  assert.deepEqual(f.calls, [original]);
+});
+test("a live player without a live manifest flag is also left alone", async () => {
+  const f = fixture({ current: 250 });
+  f.p.getVideoData = () => ({ video_id: "a", isLive: true });
+  await f.run();
+  assert.equal(f.status().reason, "live");
+  assert.deepEqual(f.calls, [original]);
+});
+test("a stale main video at the ad boundary does not supply ad quality", () => {
+  const f = fixture({ ad: true, current: 251 });
+  f.p.getVideoData = (type) => ({ video_id: type === 2 ? "ad" : "a" });
+  f.p.getVideoStats = () => ({ debug_videoId: "a", afmt: 251 });
+  assert.equal(f.status().mode, "ad");
+  assert.equal(f.status().current, 0);
+});
+test("ad playback can still report codecs if the video stats call fails", () => {
+  const f = fixture({ ad: true });
+  f.p.getVideoStats = () => {
+    throw new Error("not ready");
+  };
+  f.p.getStatsForNerds = () => ({
+    video_id_and_cpn: "ad / token",
+    codecs: "avc1.4d4015 (133) / opus (251)",
+  });
+  assert.equal(f.status().current, 251);
+  assert.equal(f.status().codec, "Opus");
+});
