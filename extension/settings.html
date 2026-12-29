@@ -35,16 +35,17 @@
       /></label>
       <div id="threshold" hidden>
         <div>
-          기본 재생으로 돌아가기까지 <output id="time" for="fastMs"></output>
+          <span id="waitLabel">기본 재생으로 돌아가기까지</span>
+          <output id="time" for="fastMs"></output>
         </div>
         <input
           type="range"
-          min="100"
-          max="2000"
-          step="50"
+          min="0"
+          step="1"
           id="fastMs"
           aria-label="빠른 재생 대기 시간"
         />
+        <div id="ticks" aria-hidden="true"></div>
       </div>
       <label
         ><span
@@ -53,8 +54,23 @@
           ></span
         ><input type="checkbox" role="switch" id="music" checked
       /></label>
+      <footer>
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.4"
+          aria-hidden="true"
+        >
+          <circle cx="8" cy="8" r="6.5" />
+          <path d="M8 7.5v3.5M8 5v.25" stroke-linecap="round" />
+        </svg>
+        광고와 라이브는 YouTube 기본 알고리즘이 적용됩니다
+      </footer>
     </form>
-    <footer>광고와 라이브는 YouTube 기본 알고리즘이 적용됩니다</footer>
   </main>
+  <script src="wait-scale.js"></script>
   <script src="settings.js"></script>
 </html>

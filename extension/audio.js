@@ -7,7 +7,7 @@
   const bodies = new WeakMap();
   const music = location.hostname === "music.youtube.com";
   let enabled = false,
-    deadline = 0,
+    deadline = null,
     session;
   const player = () =>
     document.querySelector("#movie_player, ytmusic-player #player");
@@ -23,9 +23,9 @@
     try {
       const c = JSON.parse(e.detail);
       enabled = c.enabled === true && (!music || c.music === true);
-      deadline = c.fast
-        ? Math.max(100, Math.min(2000, Math.round(Number(c.fastMs) || 550)))
-        : 0;
+      // null means no timeout. Zero leaves the original request untouched.
+      const ms = Number.isFinite(c.fastMs) ? c.fastMs : 550;
+      deadline = c.fast ? Math.max(0, Math.min(5000, Math.round(ms))) : null;
       if (
         !enabled ||
         (!deadline && ["timeout", "different"].includes(session?.reason))
@@ -165,7 +165,10 @@
         current,
         ...details,
         target,
-        reason: inAd ? "" : unsupported || active?.reason || "",
+        reason: inAd
+          ? ""
+          : unsupported ||
+            (deadline === 0 ? "immediate" : active?.reason || ""),
       };
       window.dispatchEvent(
         new CustomEvent("best-audio-status", { detail: JSON.stringify(state) }),
@@ -355,6 +358,7 @@
       try {
         if (
           enabled &&
+          deadline !== 0 &&
           req.method === "POST" &&
           args[1]?.body instanceof Uint8Array &&
           args[1].body.length <= 65536
@@ -434,7 +438,14 @@
     apply(target, self, args) {
       const req = args[0],
         data = bodies.get(req);
-      if (enabled && data && !args[1] && !req.signal.aborted && !req.bodyUsed) {
+      if (
+        enabled &&
+        deadline !== 0 &&
+        data &&
+        !args[1] &&
+        !req.signal.aborted &&
+        !req.bodyUsed
+      ) {
         try {
           const action = plan(req, data);
           if (action) return attempt(req, action);

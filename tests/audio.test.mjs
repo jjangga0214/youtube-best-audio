@@ -305,3 +305,30 @@ test("ad playback can still report codecs if the video stats call fails", () => 
   assert.equal(f.status().current, 251);
   assert.equal(f.status().codec, "Opus");
 });
+
+test("zero wait leaves the original request untouched without starting a timer", async () => {
+  const f = fixture({ fast: true, fastMs: 0, current: 250 });
+  await f.run();
+  assert.deepEqual(f.calls, [original]);
+  assert.equal(f.timers.length, 0);
+  assert.equal(f.status().reason, "immediate");
+});
+test("turning fast mode off ignores a saved zero wait", async () => {
+  const f = fixture({ fast: false, fastMs: 0, current: 250 });
+  await f.run();
+  assert.notDeepEqual(f.calls[0], original);
+  assert.equal(f.status().target, 251);
+  assert.equal(f.status().mode, "trying");
+});
+for (const fastMs of [10, 25, 550, 2500, 4750, 5000]) {
+  test(
+    "fast mode honours " + fastMs + " ms before a native retry",
+    async () => {
+      const f = fixture({ fast: true, fastMs, failure: "delay" });
+      await f.run();
+      assert.equal(f.timers[0].ms, fastMs);
+      assert.equal(f.calls.length, 2);
+      assert.deepEqual(f.calls[1], original);
+    },
+  );
+}

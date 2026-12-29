@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "YouTube 최고 음질",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "YouTube와 YouTube Music에서 사용 가능한 고음질 오디오를 우선하고, 문제가 생기면 기본 재생으로 돌립니다",
   "permissions": ["storage"],
   "action": {

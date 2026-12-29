@@ -60,6 +60,7 @@ function render(r) {
     track: "지원하지 않는 형식",
     live: "라이브 방송",
     different: "다른 음질 수신",
+    immediate: "대기 시간 0초",
   };
   const off = !config.enabled || mode === "off";
   const matched = current && target === current;
@@ -146,22 +147,36 @@ function controls() {
   document.body.classList.toggle("off", !config.enabled);
   el("fast").disabled = el("music").disabled = !config.enabled;
   el("threshold").hidden = !config.enabled || !config.fast;
-  const time = (Number(el("fastMs").value) / 1000).toFixed(2) + "초";
+  const ms = waitScale.milliseconds(el("fastMs").valueAsNumber);
+  const time = waitScale.label(ms);
+  el("waitLabel").textContent =
+    ms === 0 ? "즉시 기본 재생" : "기본 재생으로 돌아가기까지";
   el("time").textContent = time;
   el("fastMs").setAttribute("aria-valuetext", time);
 }
 async function start() {
   draw(0);
   config = await chrome.storage.local.get(defaults);
+  el("fastMs").max = waitScale.max;
+  for (const ms of [0, 250, 1000, 2000, 5000]) {
+    const tick = document.createElement("span");
+    tick.textContent = waitScale.label(ms);
+    tick.style.left = (100 * waitScale.position(ms)) / waitScale.max + "%";
+    el("ticks").append(tick);
+  }
   for (const key of Object.keys(defaults)) {
-    const input = el(key),
-      prop = key === "fastMs" ? "valueAsNumber" : "checked";
-    input[prop] = config[key];
-    if (key === "fastMs") input.oninput = controls;
+    const input = el(key);
+    if (key === "fastMs") {
+      input.valueAsNumber = waitScale.position(config.fastMs);
+      input.oninput = controls;
+    } else input.checked = config[key];
     input.onchange = async () => {
-      config[key] = input[prop];
+      config[key] =
+        key === "fastMs"
+          ? waitScale.milliseconds(input.valueAsNumber)
+          : input.checked;
       controls();
-      await chrome.storage.local.set({ [key]: input[prop] });
+      await chrome.storage.local.set({ [key]: config[key] });
       el("saved").textContent = "저장됨";
       clearTimeout(timer);
       timer = setTimeout(() => (el("saved").textContent = ""), 1400);
