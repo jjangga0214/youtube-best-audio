@@ -1,102 +1,184 @@
 const el = (id) => document.getElementById(id);
-for (let i = 0; i < 91; i++) {
-  const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  const amp =
-    4 + Math.pow(Math.sin(i * 0.072 + 0.25), 4) * 23 + Math.sin(i * 0.3) * 3;
-  const h = amp * (0.4 + 0.6 * Math.abs(Math.sin(i * 3.84)));
-  const y = 42 + Math.sin(i * 0.12) * 7;
-  line.setAttribute("d", `M${i * 4} ${y - h}v${2 * h}`);
-  line.setAttribute("stroke", i < 49 ? "#b7aaff" : "#94f6ee");
-  line.setAttribute("stroke-width", "2.3");
-  line.setAttribute("stroke-linecap", "round");
-  line.setAttribute("opacity", 0.4 + (0.55 * i) / 90);
-  el("wave").append(line);
+const defaults = { enabled: true, fast: false, music: true, fastMs: 550 };
+let config,
+  timer,
+  port,
+  watching,
+  revision = 0;
+const canvas = el("wave"),
+  ctx = canvas.getContext("2d");
+const levels = new Uint8Array(80);
+const paint = ctx.createLinearGradient(0, 0, 720, 0);
+paint.addColorStop(0, "#b9aaff");
+paint.addColorStop(1, "#90ffea");
+function draw(level) {
+  levels.copyWithin(0, 1);
+  levels[79] = level;
+  ctx.clearRect(0, 0, 720, 104);
+  ctx.fillStyle = paint;
+  for (let i = 0; i < 80; i++) {
+    const h = 2 + levels[i] * 0.43;
+    ctx.globalAlpha = 0.32 + i / 120;
+    ctx.fillRect(i * 9 + 2, 52 - h, 5, h * 2);
+  }
 }
-const defaults = { enabled: true, fast: false, music: true };
-let config, timer;
+function monitor(id) {
+  if (id === watching) return;
+  port?.disconnect();
+  port = null;
+  watching = id;
+  levels.fill(0);
+  draw(0);
+  if (id === undefined) return;
+  const channel = chrome.tabs.connect(id, { name: "wave" });
+  port = channel;
+  channel.onMessage.addListener((level) => {
+    if (channel === port) {
+      if (level === null) levels.fill(0);
+      draw(level);
+    }
+  });
+  channel.onDisconnect.addListener(() => {
+    void chrome.runtime.lastError;
+    if (channel === port) {
+      watching = port = undefined;
+      levels.fill(0);
+      draw(0);
+    }
+  });
+}
+function range(values, scale = 1) {
+  return values?.map((x) => x / scale).join("–");
+}
+function render(r) {
+  const { current, target, mode, reason } = r;
+  const reasons = {
+    timeout: "대기 시간 초과",
+    server: "서버 요청 거절",
+    network: "연결 오류",
+    language: "여러 언어 트랙",
+    track: "지원하지 않는 형식",
+    live: "라이브 방송",
+    different: "다른 음질 수신",
+  };
+  const off = !config.enabled || mode === "off";
+  const matched = current && target === current;
+  const summary = () => {
+    if (mode === "ad") return "광고 재생 중";
+    if (off) return "자동 선택 꺼짐";
+    if (mode === "fallback" && reasons[reason])
+      return "기본 재생 / " + reasons[reason];
+    if (matched) return "최고 음질로 재생 중";
+    if (reasons[reason]) return "기본 재생 / " + reasons[reason];
+    if (current && target && ["requested", "best"].includes(mode))
+      return "기본 재생 / 다른 음질 수신";
+    if (mode === "trying") return "최고 음질 요청 중";
+    if (mode === "fallback") return "기본 재생 / 요청 실패";
+    return current ? "기본 재생 / 음질 지정 불가" : "자동 선택 켜짐";
+  };
+  el("status").textContent = summary();
+  el("spec").textContent = "";
+  if (current) {
+    const codec =
+      r.codec ||
+      {
+        774: "Opus",
+        251: "Opus",
+        250: "Opus",
+        249: "Opus",
+        141: "AAC",
+        140: "AAC",
+        139: "AAC",
+      }[current] ||
+      "오디오";
+    const rate = range(r.kbps),
+      hz = range(r.hz, 1000),
+      ch = range(r.channels);
+    el("title").textContent =
+      codec + (rate ? "  " + rate + " kbps" : "  #" + current);
+    el("hint").textContent =
+      [
+        hz && hz + " kHz",
+        ch && ({ 1: "모노", 2: "스테레오" }[ch] || ch + "채널"),
+        rate && "포맷 " + current,
+      ]
+        .filter(Boolean)
+        .join("  /  ") || "상세 사양 미제공";
+    el("spec").textContent = rate
+      ? "YouTube 제공 비트레이트"
+      : "비트레이트 미제공";
+  } else {
+    el("title").textContent =
+      mode === "ad"
+        ? "광고 재생 중"
+        : off
+          ? "YouTube 기본 재생"
+          : "최고 음질 우선";
+    el("hint").textContent =
+      mode === "ad"
+        ? "광고가 끝나면 음질을 확인해요."
+        : "YouTube에서 재생하면 현재 음질이 표시돼요.";
+  }
+}
 async function show() {
+  const serial = ++revision;
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  let r = {};
-  if (tab)
+  const options = Boolean(await chrome.tabs.getCurrent?.());
+  const tabs = options
+    ? await chrome.tabs.query({ audible: true, currentWindow: true })
+    : [tab];
+  let r = {},
+    id;
+  for (const t of tabs) {
+    if (!t?.id) continue;
     try {
-      r = (await chrome.tabs.sendMessage(tab.id, "status")) || {};
+      const result = await chrome.tabs.sendMessage(t.id, "status");
+      if (result?.mode) {
+        r = result;
+        id = t.id;
+        break;
+      }
     } catch {}
+  }
+  if (serial !== revision) return;
+  render(r);
+  monitor(!document.hidden && r.current && r.mode !== "ad" ? id : undefined);
+}
+function controls() {
   document.body.classList.toggle("off", !config.enabled);
   el("fast").disabled = el("music").disabled = !config.enabled;
-  const desc = {
-    off: [
-      "자동 선택 꺼짐",
-      "YouTube 기본 재생",
-      "음질 선택을 YouTube에 맡겨요.",
-    ],
-    ad: [
-      "광고 재생 중",
-      "광고가 끝나면 적용",
-      "광고의 재생 설정은 바꾸지 않아요.",
-    ],
-    trying: [
-      "음질 확인 중",
-      "최고 음질 요청 중",
-      "응답이 늦으면 기본 재생으로 돌아가요.",
-    ],
-    best: [
-      "재생 중",
-      "최고 음질로 재생 중",
-      "이 영상에서 선택한 음질로 재생하고 있어요.",
-    ],
-    fallback: [
-      "자동 복귀",
-      "YouTube 기본 재생",
-      "이 영상에서는 더 이상 재시도하지 않아요.",
-    ],
-    native: [
-      "자동 선택 켜짐",
-      "YouTube 기본 재생",
-      "지원되는 영상에서만 음질을 조정해요.",
-    ],
-    idle: [
-      "자동 선택 켜짐",
-      "최고 음질 우선",
-      "가능한 음질 중 가장 높은 단계를 먼저 요청해요.",
-    ],
-  };
-  const mode = !config.enabled
-    ? "off"
-    : r.mode === "best" && (!r.current || r.current !== r.target)
-      ? "native"
-      : r.mode;
-  const row = Object.hasOwn(desc, mode) ? desc[mode] : desc.idle;
-  const codec = {
-    774: "Opus",
-    251: "Opus",
-    250: "Opus",
-    249: "Opus",
-    141: "AAC",
-    140: "AAC",
-    139: "AAC",
-  }[Number(r.current)];
-  el("status").textContent = row[0];
-  el("title").textContent = row[1];
-  el("hint").textContent =
-    codec && mode === "best"
-      ? `현재 오디오  /  ${codec} (${Number(r.current)})`
-      : row[2];
+  el("threshold").hidden = !config.enabled || !config.fast;
+  const time = (Number(el("fastMs").value) / 1000).toFixed(2) + "초";
+  el("time").textContent = time;
+  el("fastMs").setAttribute("aria-valuetext", time);
 }
 async function start() {
+  draw(0);
   config = await chrome.storage.local.get(defaults);
   for (const key of Object.keys(defaults)) {
-    const input = el(key);
-    input.checked = config[key];
+    const input = el(key),
+      prop = key === "fastMs" ? "valueAsNumber" : "checked";
+    input[prop] = config[key];
+    if (key === "fastMs") input.oninput = controls;
     input.onchange = async () => {
-      config[key] = input.checked;
-      await chrome.storage.local.set({ [key]: input.checked });
+      config[key] = input[prop];
+      controls();
+      await chrome.storage.local.set({ [key]: input[prop] });
       el("saved").textContent = "저장됨";
       clearTimeout(timer);
       timer = setTimeout(() => (el("saved").textContent = ""), 1400);
       await show();
     };
   }
+  controls();
   await show();
-  if (innerWidth < 520) setInterval(show, 1400);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) monitor();
+    else show();
+  });
+  window.addEventListener("pagehide", () => monitor());
+  setInterval(() => {
+    if (!document.hidden) show();
+  }, 1200);
 }
 start();

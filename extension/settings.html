@@ -2,19 +2,12 @@
 <html lang="ko">
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" type="image/png" href="icon-32.png" />
   <title>YouTube 최고 음질</title>
   <link rel="stylesheet" href="settings.css" />
   <main>
     <header>
-      <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
-        <rect width="32" height="32" rx="10" fill="#5c43dc" />
-        <path
-          d="M7 14v4m4.5-8v12M16 6v20m4.5-14v8M25 14v4"
-          stroke="white"
-          stroke-width="2.6"
-          stroke-linecap="round"
-        />
-      </svg>
+      <img src="icon-128.png" width="32" height="32" alt="" />
       <h1>YouTube 최고 음질</h1>
       <span id="saved" role="status"></span>
     </header>
@@ -22,22 +15,37 @@
       <div id="flag"><i></i><span id="status">자동 선택 켜짐</span></div>
       <h2 id="title">최고 음질 우선</h2>
       <p id="hint">가능한 음질 중 가장 높은 단계를 먼저 요청해요.</p>
-      <svg id="wave" viewBox="0 0 360 80" aria-hidden="true"></svg>
+      <p id="spec"></p>
+      <canvas id="wave" width="720" height="104" aria-hidden="true"></canvas>
     </section>
     <form>
       <label
         ><span
-          >최고 음질 우선<small>동영상을 바꿔도 자동으로 적용해요.</small></span
+          >최고 음질 우선<small
+            >요청에 실패하면 기본 재생으로 돌아가요.</small
+          ></span
         ><input type="checkbox" role="switch" id="enabled" checked
       /></label>
       <label
         ><span
           >빠른 재생 우선<small
-            >응답이 늦으면 0.55초 만에 기본 재생으로<br />돌아가요. 꺼두면
-            1.15초까지 기다려요.</small
+            >끄면 시간 제한 없이 최고 음질을 요청해요.</small
           ></span
         ><input type="checkbox" role="switch" id="fast"
       /></label>
+      <div id="threshold" hidden>
+        <div>
+          기본 재생으로 돌아가기까지 <output id="time" for="fastMs"></output>
+        </div>
+        <input
+          type="range"
+          min="100"
+          max="2000"
+          step="50"
+          id="fastMs"
+          aria-label="빠른 재생 대기 시간"
+        />
+      </div>
       <label
         ><span
           >YouTube Music에도 적용<small

@@ -7,7 +7,7 @@
   const bodies = new WeakMap();
   const music = location.hostname === "music.youtube.com";
   let enabled = false,
-    deadline = 1150,
+    deadline = 0,
     session;
   const player = () =>
     document.querySelector("#movie_player, ytmusic-player #player");
@@ -23,21 +23,88 @@
     try {
       const c = JSON.parse(e.detail);
       enabled = c.enabled === true && (!music || c.music === true);
-      deadline = c.fast ? 550 : 1150;
-      if (!enabled) reset();
+      deadline = c.fast
+        ? Math.max(100, Math.min(2000, Math.round(Number(c.fastMs) || 550)))
+        : 0;
+      if (
+        !enabled ||
+        (!deadline && ["timeout", "different"].includes(session?.reason))
+      )
+        reset();
     } catch {}
   });
   document.addEventListener("yt-navigate-start", reset);
+  // An itag can refer to several tracks (including DRC). Report the range
+  // YouTube lists rather than guessing the instantaneous VBR or active variant.
+  function describe(p, current) {
+    if (!current) return {};
+    const formats =
+      p?.getPlayerResponse?.()?.streamingData?.adaptiveFormats || [];
+    const rows = formats.filter(
+      (f) => Number(f.itag) === current && f.mimeType?.startsWith("audio/"),
+    );
+    const unique = (xs) =>
+      [...new Set(xs.filter((x) => Number.isFinite(x) && x > 0))].sort(
+        (a, b) => a - b,
+      );
+    const bounds = (xs) => (xs.length > 1 ? [xs[0], xs.at(-1)] : xs);
+    const codecs = [
+      ...new Set(
+        rows
+          .map((f) => f.mimeType.match(/codecs="([^"]+)"/)?.[1])
+          .filter(Boolean),
+      ),
+    ];
+    const name = codecs.length === 1 ? codecs[0] : "";
+    return {
+      codec: /^opus/i.test(name)
+        ? "Opus"
+        : /^mp4a\.40/i.test(name)
+          ? "AAC"
+          : name.slice(0, 20),
+      kbps: bounds(
+        unique(
+          rows.map((f) => Math.round((f.averageBitrate || f.bitrate) / 1000)),
+        ),
+      ),
+      hz: bounds(unique(rows.map((f) => Number(f.audioSampleRate)))),
+      channels: bounds(unique(rows.map((f) => Number(f.audioChannels)))),
+    };
+  }
   window.addEventListener("best-audio-check", () => {
     try {
       const p = player(),
         inAd = p && advertising(p);
       const active =
         p && p.getVideoData?.()?.video_id === session?.id ? session : null;
+      const current = inAd ? 0 : actual(p);
+      const response = p?.getPlayerResponse?.();
+      const rows =
+        response?.streamingData?.adaptiveFormats?.filter((f) =>
+          f.mimeType?.startsWith("audio/"),
+        ) || [];
+      const live =
+        response?.videoDetails?.isLive || response?.videoDetails?.isLiveContent;
+      const unsupported = live
+        ? "live"
+        : !rows.length
+          ? ""
+          : rows.some((f) => !order.includes(f.itag) || f.audioChannels > 2)
+            ? "track"
+            : new Set(rows.map((f) => f.audioTrack?.id || "")).size > 1
+              ? "language"
+              : "";
+      const target = unsupported
+        ? 0
+        : active?.target ||
+          order.find((id) => rows.some((f) => f.itag === id)) ||
+          0;
       const state = {
-        mode: !enabled ? "off" : inAd ? "ad" : active?.mode || "native",
-        current: inAd ? 0 : actual(p),
-        target: active?.target || 0,
+        mode: inAd ? "ad" : !enabled ? "off" : active?.mode || "native",
+        current,
+        ...describe(p, current),
+        target,
+        reason: unsupported || active?.reason || "",
       };
       window.dispatchEvent(
         new CustomEvent("best-audio-status", { detail: JSON.stringify(state) }),
@@ -118,23 +185,44 @@
       return;
     if (ids.some((id) => !candidates.some((f) => f.itag === id))) return;
     const target = order.find((id) => candidates.some((f) => f.itag === id));
-    if (!target || new Set(candidates.map((f) => f.itag)).size === 1) return;
+    if (!target) return;
+    if (new Set(candidates.map((f) => f.itag)).size === 1)
+      return { target, unchanged: true };
     const best = candidates.filter((f) => f.itag === target);
     const variant = (f) => JSON.stringify([!!f.isDrc, !!f.isVb]);
     if (candidates.some((f) => !best.some((b) => variant(f) === variant(b))))
       return;
     // Never broaden an explicit track list or synthesize an unadvertised format.
-    if (ids.length && !ids.includes(target)) return;
+    let matches = best;
+    if (ids.length && !ids.includes(target)) {
+      // Only replace a lower explicit choice if its complete track identity
+      // maps to the same variant in the advertised higher tier.
+      const explicit = selected.map((f, i) => {
+        const options = candidates.filter((c) => c.itag === ids[i]);
+        return options.find((c) => {
+          const encoded = format(c);
+          return (
+            encoded.length === f.raw.length &&
+            encoded.every((b, j) => b === f.raw[j])
+          );
+        });
+      });
+      if (explicit.some((f) => !f)) return;
+      matches = best.filter((f) =>
+        explicit.some((x) => variant(x) === variant(f)),
+      );
+      if (!matches.length) return;
+    }
     const parts = fields.filter((f) => f.field !== 16).map((f) => f.raw);
-    if (ids.length) {
-      if (ids.every((id) => id === target)) return;
+    if (ids.includes(target)) {
+      if (ids.every((id) => id === target)) return { target, unchanged: true };
       parts.push(
         ...selected.filter((_, i) => ids[i] === target).map((f) => f.raw),
       );
     } else {
-      if (best.some((f) => !f.lastModified || (f.xtags || "").length > 1024))
+      if (matches.some((f) => !f.lastModified || (f.xtags || "").length > 1024))
         return;
-      parts.push(...best.map(format));
+      parts.push(...matches.map(format));
     }
     const body = new Uint8Array(parts.reduce((n, v) => n + v.length, 0));
     let pos = 0;
@@ -165,21 +253,33 @@
     if (session?.key !== key || session?.id !== detail.videoId)
       session = { id: detail.videoId, key, mode: "native", attempts: 0 };
     const s = session;
-    if (s.mode === "fallback" || s.pending) return;
+    if (s.mode === "fallback" || (deadline && s.pending)) return;
     const choice = select(bytes, stream.adaptiveFormats);
-    if (!choice) return;
+    if (!choice) {
+      s.reason = "track";
+      return;
+    }
+    s.reason = "";
+    if (choice.unchanged) {
+      s.target = choice.target;
+      return;
+    }
     s.target = choice.target;
     const cur = actual(p);
     if (cur === s.target) {
       s.mode = "best";
-      return;
+      if (deadline) return;
     }
     if (
       cur &&
       (!order.includes(cur) || order.indexOf(cur) < order.indexOf(s.target))
     )
       return;
-    if (s.attempts >= 2 || (s.attempts && cur && cur !== s.target)) {
+    if (
+      deadline &&
+      (s.attempts >= 2 || (s.attempts && cur && cur !== s.target))
+    ) {
+      s.reason = "different";
       s.mode = "fallback";
       return;
     }
@@ -212,11 +312,12 @@
   async function attempt(req, { s, body, p }) {
     const controller = new AbortController();
     const abort = () => controller.abort();
-    const timeout = setTimeout(abort, deadline);
+    const timeout = deadline ? setTimeout(abort, deadline) : null;
     req.signal.addEventListener("abort", abort, { once: true });
     s.pending = true;
     s.attempts++;
     s.mode = "trying";
+    const attemptNumber = s.attempts;
     try {
       const res = await nativeFetch.call(
         window,
@@ -225,8 +326,20 @@
       if (res.ok) {
         setTimeout(() => {
           try {
-            if (session !== s || advertising(p)) return;
-            s.mode = actual(p) === s.target ? "best" : "fallback";
+            if (
+              session !== s ||
+              s.mode === "fallback" ||
+              attemptNumber !== s.attempts ||
+              advertising(p)
+            )
+              return;
+            s.mode =
+              actual(p) === s.target
+                ? "best"
+                : deadline
+                  ? "fallback"
+                  : "requested";
+            if (s.mode === "fallback") s.reason = "different";
           } catch {
             s.mode = "fallback";
           }
@@ -234,11 +347,19 @@
         return res;
       }
       s.mode = "fallback";
+      s.reason = "server";
       if (![400, 408, 415, 422].includes(res.status)) return res;
       res.body?.cancel().catch(() => {});
     } catch (e) {
       s.mode = "fallback";
-      if (req.signal.aborted || s !== session) throw e;
+      s.reason = controller.signal.aborted ? "timeout" : "network";
+      if (req.signal.aborted || s !== session) {
+        if (req.signal.aborted) {
+          s.mode = "native";
+          s.reason = "";
+        }
+        throw e;
+      }
     } finally {
       clearTimeout(timeout);
       req.signal.removeEventListener("abort", abort);
@@ -255,7 +376,10 @@
           const action = plan(req, data);
           if (action) return attempt(req, action);
         } catch {
-          if (session) session.mode = "fallback";
+          if (session) {
+            session.mode = "fallback";
+            session.reason = "track";
+          }
         }
       }
       return Reflect.apply(target, self, args);

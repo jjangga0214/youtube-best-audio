@@ -76,7 +76,8 @@ p {
   position: absolute;
   width: 100%;
   left: 0;
-  bottom: -7px;
+  height: 50px;
+  bottom: 0;
 }
 .off section {
   filter: grayscale(1);
@@ -90,12 +91,13 @@ form {
 }
 label {
   justify-content: space-between;
-  padding: 17px 0;
+  padding: 14px 0;
   font-weight: 650;
   line-height: 1.45;
   cursor: pointer;
 }
-label + label {
+label + label,
+#threshold + label {
   border-top: 1px solid #efeff6;
 }
 small {
@@ -106,7 +108,7 @@ small {
   margin-top: 4px;
   line-height: 1.55;
 }
-input {
+input[type="checkbox"] {
   appearance: none;
   margin: 0;
   width: 40px;
@@ -116,7 +118,7 @@ input {
   cursor: pointer;
   transition: background 0.15s;
 }
-input:before {
+input[type="checkbox"]:before {
   display: block;
   content: "";
   width: 18px;
@@ -127,10 +129,10 @@ input:before {
   box-shadow: 0 1px 4px #0002;
   transition: transform 0.15s;
 }
-input:checked {
+input[type="checkbox"]:checked {
   background: #6148dc;
 }
-input:checked:before {
+input[type="checkbox"]:checked:before {
   transform: translateX(16px);
 }
 label:has(:disabled) {
@@ -176,4 +178,38 @@ footer {
   #saved {
     color: #bcadff;
   }
+}
+
+#spec {
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  font-size: 12px;
+  margin-top: 2px;
+}
+#threshold {
+  padding: 0 0 10px;
+  font-size: 12px;
+}
+#threshold div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+output {
+  color: #553bca;
+  font-weight: 700;
+  background: #eeebff;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+input[type="range"] {
+  accent-color: #6148dc;
+  width: 100%;
+  margin: 9px 0 1px;
+  cursor: pointer;
+}
+h2 {
+  margin-top: 10px;
+  font-size: 22px;
 }

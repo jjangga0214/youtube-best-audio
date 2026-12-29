@@ -16,6 +16,8 @@ function fixture({
   enabled = true,
   music = true,
   hostname = "www.youtube.com",
+  fast = false,
+  fastMs = 550,
   failure,
   custom,
 } = {}) {
@@ -66,19 +68,32 @@ function fixture({
     TextEncoder,
     AbortController,
     CustomEvent,
-    setTimeout: (fn) => timers.push(fn),
+    setTimeout: (fn, ms) => {
+      fn.ms = ms;
+      return timers.push(fn);
+    },
     clearTimeout: () => {},
   });
   win.dispatchEvent(
     new CustomEvent("best-audio-config", {
-      detail: JSON.stringify({ enabled, music }),
+      detail: JSON.stringify({ enabled, music, fast, fastMs }),
     }),
   );
   const run = (body = original, path = url) =>
     win.fetch(
       new win.Request(path, { method: "POST", body: new Uint8Array(body) }),
     );
-  return { calls, run, timers, p };
+  const status = () => {
+    let value;
+    win.addEventListener(
+      "best-audio-status",
+      (e) => (value = JSON.parse(e.detail)),
+      { once: true },
+    );
+    win.dispatchEvent(new Event("best-audio-check"));
+    return value;
+  };
+  return { calls, run, timers, p, status };
 }
 test("preserves original fields and selects 251", async () => {
   const f = fixture();
@@ -114,7 +129,7 @@ for (const [name, opts] of Object.entries({
   unknown: { tracks: [251, 999] },
 })) {
   test(name + " passes through", async () => {
-    const f = fixture(opts);
+    const f = fixture({ ...opts, fast: true });
     await f.run();
     assert.deepEqual(f.calls, [original]);
   });
@@ -129,7 +144,7 @@ test("malformed, unrelated and preselected inputs stay intact", async () => {
 });
 for (const failure of [400, "network", "delay"]) {
   test("one native retry then bypass: " + failure, async () => {
-    const f = fixture({ failure });
+    const f = fixture({ failure, fast: true });
     assert.equal((await f.run()).status, 200);
     await f.run();
     assert.equal(f.calls.length, 3);
@@ -142,10 +157,51 @@ test("no extra retry on rate limit", async () => {
   assert.equal(f.calls.length, 1);
 });
 test("unexpected audio after successful response releases control", async () => {
-  const f = fixture();
+  const f = fixture({ fast: true });
   await f.run();
   f.p.getVideoStats = () => ({ afmt: 250 });
   f.timers.at(-1)();
   await f.run();
   assert.deepEqual(f.calls[1], original);
+});
+test("strict mode has no deadline and keeps preferring highest even after a lower response", async () => {
+  const f = fixture({ current: 250 });
+  for (let i = 0; i < 4; i++) {
+    await f.run();
+    f.timers.at(-1)();
+  }
+  assert.equal(f.timers.length, 4);
+  assert.equal(
+    f.calls.every((c) => c.length > original.length),
+    true,
+  );
+  assert.equal(f.status().mode, "requested");
+});
+test("fast mode uses chosen timeout and reports why it fell back", async () => {
+  const f = fixture({ fast: true, fastMs: 900, failure: "delay" });
+  await f.run();
+  assert.equal(f.timers[0].ms, 900);
+  assert.equal(f.status().reason, "timeout");
+});
+test("reads advertised range of current lower tier even when switched off", () => {
+  const f = fixture({
+    enabled: false,
+    current: 250,
+    custom: [65000, 71000].map((bitrate) => ({
+      itag: 250,
+      bitrate,
+      audioChannels: 2,
+      audioSampleRate: "48000",
+      mimeType: 'audio/webm; codecs="opus"',
+    })),
+  });
+  assert.deepEqual(f.status().kbps, [65, 71]);
+  assert.deepEqual(f.status().channels, [2]);
+  assert.deepEqual(f.status().hz, [48000]);
+  assert.equal(f.status().codec, "Opus");
+});
+test("strict mode upgrades an explicit matching lower variant", async () => {
+  const f = fixture({ current: 250 });
+  await f.run([...original, 130, 1, 5, 8, 250, 1, 16, 123]);
+  assert.deepEqual(f.calls[0].slice(-5), [8, 251, 1, 16, 123]);
 });

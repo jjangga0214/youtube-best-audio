@@ -1,10 +1,18 @@
 {
   "manifest_version": 3,
   "name": "YouTube 최고 음질",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "YouTube와 YouTube Music에서 사용 가능한 고음질 오디오를 우선하고, 문제가 생기면 기본 재생으로 돌립니다.",
   "permissions": ["storage"],
-  "action": { "default_popup": "settings.html" },
+  "action": {
+    "default_popup": "settings.html",
+    "default_icon": {
+      "16": "icon-16.png",
+      "32": "icon-32.png",
+      "48": "icon-48.png",
+      "128": "icon-128.png"
+    }
+  },
   "options_page": "settings.html",
   "content_scripts": [
     {
@@ -18,5 +26,11 @@
       "js": ["bridge.js"],
       "run_at": "document_start"
     }
-  ]
+  ],
+  "icons": {
+    "16": "icon-16.png",
+    "32": "icon-32.png",
+    "48": "icon-48.png",
+    "128": "icon-128.png"
+  }
 }
